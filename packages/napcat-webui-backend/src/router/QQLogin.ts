@@ -5,6 +5,7 @@ import {
   QQGetQRcodeHandler,
   QQGetQuickLoginListHandler,
   QQSetQuickLoginHandler,
+  QQSwitchAccountHandler,
   QQGetLoginListNewHandler,
   getQQLoginInfoHandler,
   getAutoLoginAccountHandler,
@@ -44,6 +45,8 @@ router.post('/CheckLoginStatus', QQCheckLoginStatusHandler);
 router.post('/GetQQLoginQrcode', QQGetQRcodeHandler);
 // router:设置QQ快速登录
 router.post('/SetQuickLogin', QQSetQuickLoginHandler);
+// router:在不退出 NapCat 进程的前提下切换快速登录账号
+router.post('/SwitchAccount', QQSwitchAccountHandler);
 // router:获取QQ登录信息
 router.post('/GetQQLoginInfo', getQQLoginInfoHandler);
 // router:获取快速登录QQ账号

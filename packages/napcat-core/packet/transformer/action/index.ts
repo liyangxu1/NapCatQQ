@@ -11,3 +11,4 @@ export { default as RenameGroupFile } from './RenameGroupFile';
 export { default as CompleteGroupTodo } from './CompleteGroupTodo';
 export { default as CancelGroupTodo } from './CancelGroupTodo';
 export { default as SetGroupTodo } from './SetGroupTodo';
+export { default as SendStrangerLike } from './SendStrangerLike';

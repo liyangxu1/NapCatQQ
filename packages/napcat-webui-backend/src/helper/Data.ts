@@ -43,6 +43,9 @@ const LoginRuntime: LoginRuntimeType = {
     onNewDeviceLoginRequested: async () => {
       return { result: false, message: '新设备登录功能未初始化' };
     },
+    onSwitchAccountRequested: async () => {
+      return { result: false, message: '同进程切换账号功能未初始化' };
+    },
     onRestartProcessRequested: async () => {
       return { result: false, message: '重启功能未初始化' };
     },
@@ -169,6 +172,14 @@ export const WebUiDataRuntime = {
   requestNewDeviceLogin: function (uin: string, passwordMd5: string, newDevicePullQrCodeSig: string) {
     return LoginRuntime.NapCatHelper.onNewDeviceLoginRequested(uin, passwordMd5, newDevicePullQrCodeSig);
   } as LoginRuntimeType['NapCatHelper']['onNewDeviceLoginRequested'],
+
+  setSwitchAccountCall (func: LoginRuntimeType['NapCatHelper']['onSwitchAccountRequested']): void {
+    LoginRuntime.NapCatHelper.onSwitchAccountRequested = func;
+  },
+
+  requestSwitchAccount: function (uin: string) {
+    return LoginRuntime.NapCatHelper.onSwitchAccountRequested(uin);
+  } as LoginRuntimeType['NapCatHelper']['onSwitchAccountRequested'],
 
   setOnOB11ConfigChanged (func: LoginRuntimeType['NapCatHelper']['onOB11ConfigChanged']): void {
     LoginRuntime.NapCatHelper.onOB11ConfigChanged = func;

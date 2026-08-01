@@ -19,6 +19,7 @@ import {
 } from './go-cqhttp/SendForwardMsg';
 import GoCQHTTPGetStrangerInfo from './go-cqhttp/GetStrangerInfo';
 import SendLike from './user/SendLike';
+import { SendStrangerLike } from './extends/SendStrangerLike';
 import SetGroupAddRequest from './group/SetGroupAddRequest';
 import SetGroupLeave from './group/SetGroupLeave';
 import SetFriendAddRequest from './user/SetFriendAddRequest';
@@ -222,6 +223,7 @@ export function getAllHandlers (obContext: NapCatOneBot11Adapter, core: NapCatCo
     new DeleteQzoneMsg(obContext, core),
     // onebot11
     new SendLike(obContext, core),
+    new SendStrangerLike(obContext, core),
     new GetMsg(obContext, core),
     new GetLoginInfo(obContext, core),
     new GetFriendList(obContext, core),

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@sinclair/typebox": "^0.34.41",
+    "jce": "0.2.3",
     "napcat-core": "workspace:*",
     "napcat-image-size": "workspace:*",
     "napcat-onebot": "workspace:*",

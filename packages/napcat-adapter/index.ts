@@ -32,7 +32,7 @@ class OneBotAdapterWrapper implements IProtocolAdapter {
   }
 
   async close (): Promise<void> {
-    await this.adapter.networkManager.closeAllAdapters();
+    await this.adapter.close();
   }
 
   getAdapter (): NapCatOneBot11Adapter {

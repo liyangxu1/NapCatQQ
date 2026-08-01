@@ -22,6 +22,7 @@ import { UploadForwardMsgParams } from '@/napcat-core/packet/transformer/message
 
 export class PacketOperationContext {
   private readonly context: PacketContext;
+  private strangerLikeRequestId = Math.floor(Date.now() / 1000) & 0x7fffffff;
 
   constructor (context: PacketContext) {
     this.context = context;
@@ -34,6 +35,19 @@ export class PacketOperationContext {
   async SendPoke (is_group: boolean, peer: number, target?: number) {
     const req = trans.SendPoke.build(is_group, peer, target ?? peer);
     await this.context.client.sendOidbPacket(req);
+  }
+
+  async SendStrangerLike (targetUin: number, count: number) {
+    this.strangerLikeRequestId = (this.strangerLikeRequestId + 1) & 0x7fffffff;
+    if (this.strangerLikeRequestId === 0) this.strangerLikeRequestId = 1;
+    const req = trans.SendStrangerLike.build(
+      this.context.napcore.basicInfo.uin,
+      targetUin,
+      count,
+      this.strangerLikeRequestId
+    );
+    const resp = await this.context.client.sendOidbPacket(req, true, 5000);
+    return trans.SendStrangerLike.parse(resp);
   }
 
   async SetGroupTodo (groupUin: number, msgSeq: string) {

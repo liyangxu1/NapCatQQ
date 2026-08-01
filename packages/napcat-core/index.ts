@@ -123,6 +123,10 @@ export class NapCatCore {
   configLoader: NapCatConfigLoader;
   /** 数据库 passphrase，由 OidbSvcTrpcTcp.0xcde_2 包获取 */
   dbPassphrase: string | undefined;
+  private msgListenerId: number | undefined;
+  private profileListenerId: number | undefined;
+  private timeSyncTimer: NodeJS.Timeout | undefined;
+  private readonly packetListenerDisposers: Array<() => void> = [];
 
   // 通过构造器递过去的 runtime info 应该尽量少
   constructor (context: InstanceContext, selfInfo: SelfInfo) {
@@ -155,15 +159,18 @@ export class NapCatCore {
       OnlineApi: new NTQQOnlineApi(this.context, this),
       DatabaseApi: new NTQQDatabaseApi(this.context, this),
     };
-    container.bind(NapCatCore).toConstantValue(this);
-    container.bind(TypedEventEmitter).toConstantValue(this.event);
+    container.rebindSync(NapCatCore).toConstantValue(this);
+    container.rebindSync(TypedEventEmitter).toConstantValue(this.event);
     ReceiverServiceRegistry.forEach((ServiceClass, serviceName) => {
-      container.bind(ServiceClass).toSelf();
+      if (!container.isBound(ServiceClass)) {
+        container.bind(ServiceClass).toSelf();
+      }
       // console.log(`Registering service handler for: ${serviceName}`);
-      this.context.packetHandler.onCmd(serviceName, ({ seq, hex_data }) => {
+      const dispose = this.context.packetHandler.onCmd(serviceName, ({ seq, hex_data }) => {
         const serviceInstance = container.get(ServiceClass);
         return serviceInstance.handler(seq, hex_data);
       });
+      this.packetListenerDisposers.push(dispose);
     });
   }
 
@@ -194,8 +201,8 @@ export class NapCatCore {
       };
       doTimeSync();
       // 每小时定期重同步，防止长时间运行后本地时钟漂移触发风控
-      const syncTimer = setInterval(doTimeSync, 3600000);
-      syncTimer.unref();
+      this.timeSyncTimer = setInterval(doTimeSync, 3600000);
+      this.timeSyncTimer.unref();
     }
     // 遍历this.apis[i].initApi 如果存在该函数进行async 调用
     for (const apiKey in this.apis) {
@@ -249,7 +256,7 @@ export class NapCatCore {
     msgListener.onAddSendMsg = (msg) => {
       this.context.logger.logMessage(msg, this.selfInfo);
     };
-    this.context.session.getMsgService().addKernelMsgListener(
+    this.msgListenerId = this.context.session.getMsgService().addKernelMsgListener(
       proxiedListenerOf(msgListener, this.context.logger)
     );
 
@@ -267,9 +274,39 @@ export class NapCatCore {
         this.selfInfo.online = true;
       }
     };
-    this.context.session.getProfileService().addKernelProfileListener(
+    this.profileListenerId = this.context.session.getProfileService().addKernelProfileListener(
       proxiedListenerOf(profileListener, this.context.logger)
     );
+  }
+
+  async dispose (): Promise<void> {
+    if (this.timeSyncTimer) {
+      clearInterval(this.timeSyncTimer);
+      this.timeSyncTimer = undefined;
+    }
+    if (this.msgListenerId !== undefined) {
+      try {
+        this.context.session.getMsgService().removeKernelMsgListener(this.msgListenerId);
+      } catch (error) {
+        this.context.logger.logError('[NapCatCore] 移除消息监听器失败:', error);
+      }
+      this.msgListenerId = undefined;
+    }
+    if (this.profileListenerId !== undefined) {
+      try {
+        this.context.session.getProfileService().removeKernelProfileListener(this.profileListenerId);
+      } catch (error) {
+        this.context.logger.logError('[NapCatCore] 移除资料监听器失败:', error);
+      }
+      this.profileListenerId = undefined;
+    }
+    for (const dispose of this.packetListenerDisposers.splice(0)) {
+      try {
+        dispose();
+      } catch (error) {
+        this.context.logger.logError('[NapCatCore] 移除数据包监听器失败:', error);
+      }
+    }
   }
 }
 

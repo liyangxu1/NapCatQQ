@@ -16,7 +16,7 @@ export interface NodeIKernelMsgService {
 
   addKernelMsgImportToolListener (listener: unknown): string;
 
-  removeKernelMsgListener (listenerId: string): void;
+  removeKernelMsgListener (listenerId: number): void;
 
   addKernelTempChatSigListener (listener: unknown): string;
 

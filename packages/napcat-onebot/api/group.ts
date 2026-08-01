@@ -31,6 +31,15 @@ import { NapCatOneBot11Adapter } from '..';
 export class OneBotGroupApi {
   obContext: NapCatOneBot11Adapter;
   core: NapCatCore;
+  private groupReactEventHandler: ((data: {
+    groupId: string;
+    senderUin: string;
+    emojiId: string;
+    msgSeq: string;
+    isAdd: boolean;
+    count: number;
+  }) => Promise<void>) | undefined;
+
   constructor (obContext: NapCatOneBot11Adapter, core: NapCatCore) {
     this.obContext = obContext;
     this.core = core;
@@ -174,7 +183,7 @@ export class OneBotGroupApi {
   }
 
   async registerParseGroupReactEventByCore () {
-    this.core.event.on('event:emoji_like', async (data) => {
+    this.groupReactEventHandler = async (data) => {
       const event = await this.createGroupEmojiLikeEvent(
         data.groupId,
         data.senderUin,
@@ -186,7 +195,15 @@ export class OneBotGroupApi {
       if (event) {
         this.obContext.networkManager.emitEvent(event);
       }
-    });
+    };
+    this.core.event.on('event:emoji_like', this.groupReactEventHandler);
+  }
+
+  dispose (): void {
+    if (this.groupReactEventHandler) {
+      this.core.event.off('event:emoji_like', this.groupReactEventHandler);
+      this.groupReactEventHandler = undefined;
+    }
   }
 
   async parsePaiYiPai (msg: RawMessage, jsonStr: string) {

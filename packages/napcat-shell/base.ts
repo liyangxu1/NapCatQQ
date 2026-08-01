@@ -587,6 +587,89 @@ async function waitForNetworkConnection (loginService: NodeIKernelLoginService, 
   return network_ok;
 }
 
+const HOT_SWITCH_TIMEOUT_MS = 20_000;
+
+async function waitForQuickLogin (
+  loginService: NodeIKernelLoginService,
+  uin: string,
+  logger: LogWrapper
+): Promise<SelfInfo> {
+  let listenerId: number | undefined;
+  let timeout: NodeJS.Timeout | undefined;
+  let resolveLogin: (selfInfo: SelfInfo) => void = () => {};
+  let rejectLogin: (error: Error) => void = () => {};
+  const loginResult = new Promise<SelfInfo>((resolve, reject) => {
+    resolveLogin = resolve;
+    rejectLogin = reject;
+    timeout = setTimeout(() => reject(new Error('等待目标账号登录成功超时')), HOT_SWITCH_TIMEOUT_MS);
+  });
+  const listener = new NodeIKernelLoginListener();
+  listener.onQRCodeLoginSucceed = (result) => {
+    if (result.uin !== uin) {
+      return;
+    }
+    resolveLogin({
+      uid: result.uid,
+      uin: result.uin,
+      nick: result.nickName || '',
+      online: true,
+    });
+  };
+  listener.onLoginFailed = (...args) => {
+    rejectLogin(new Error(`快速登录失败: ${JSON.stringify(args)}`));
+  };
+  try {
+    listenerId = loginService.addKernelLoginListener(proxiedListenerOf(listener, logger));
+    const result = await loginService.quickLoginWithUin(uin);
+    if (result.result !== '0' || result.loginErrorInfo?.errMsg) {
+      throw new Error(result.loginErrorInfo?.errMsg || `快速登录失败，错误码: ${result.result}`);
+    }
+    return await loginResult;
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+    if (listenerId !== undefined) {
+      loginService.removeKernelLoginListener(listenerId);
+    }
+  }
+}
+
+async function logoutCurrentAccount (
+  loginService: NodeIKernelLoginService,
+  session: NodeIQQNTWrapperSession,
+  sessionConfig: WrapperSessionInitConfig,
+  logger: LogWrapper
+): Promise<void> {
+  let listenerId: number | undefined;
+  let timeout: NodeJS.Timeout | undefined;
+  let resolveLogout: () => void = () => {};
+  let rejectLogout: (error: Error) => void = () => {};
+  const logoutResult = new Promise<void>((resolve, reject) => {
+    resolveLogout = resolve;
+    rejectLogout = reject;
+    timeout = setTimeout(() => reject(new Error('等待当前账号退出登录超时')), HOT_SWITCH_TIMEOUT_MS);
+  });
+  const listener = new NodeIKernelLoginListener();
+  listener.onLogoutSucceed = () => resolveLogout();
+  listener.onLogoutFailed = (...args) => {
+    rejectLogout(new Error(`退出登录失败: ${JSON.stringify(args)}`));
+  };
+  try {
+    listenerId = loginService.addKernelLoginListener(proxiedListenerOf(listener, logger));
+    await Promise.resolve(session.offLine({ deviceInfo: sessionConfig.deviceInfo }));
+    await Promise.resolve(loginService.offline());
+    await logoutResult;
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+    if (listenerId !== undefined) {
+      loginService.removeKernelLoginListener(listenerId);
+    }
+  }
+}
+
 export async function NCoreInitShell () {
   console.log('NapCat Shell App Loading...');
   const pathWrapper = new NapCatPathWrapper();
@@ -670,6 +753,7 @@ export async function NCoreInitShell () {
   const systemPlatform = getPlatformType();
 
   if (!basicInfoWrapper.QQVersionAppid || !basicInfoWrapper.QQVersionQua) throw new Error('QQVersionAppid or QQVersionQua  is not defined');
+  const qqVersionAppid = basicInfoWrapper.QQVersionAppid;
 
   await initializeEngine(engine, basicInfoWrapper, dataPathGlobal, systemPlatform, systemVersion);
   await initializeLoginService(loginService, basicInfoWrapper, dataPathGlobal, systemVersion, hostname);
@@ -691,7 +775,7 @@ export async function NCoreInitShell () {
   const dataTimestape = new Date().getTime().toString();
   o3Service.reportAmgomWeather('login', 'a1', [dataTimestape, '0', '0']);
 
-  const selfInfo = await handleLogin(loginService, logger, pathWrapper, quickLoginUin, historyLoginList);
+  let currentSelfInfo = await handleLogin(loginService, logger, pathWrapper, quickLoginUin, historyLoginList);
 
   // 登录成功后通知 Master 进程（用于切换崩溃重试策略）
   if (typeof process.send === 'function') {
@@ -700,18 +784,18 @@ export async function NCoreInitShell () {
   }
 
   const amgomDataPiece = 'eb1fd6ac257461580dc7438eb099f23aae04ca679f4d88f53072dc56e3bb1129';
-  o3Service.setAmgomDataPiece(basicInfoWrapper.QQVersionAppid, new Uint8Array(Buffer.from(amgomDataPiece, 'hex')));
+  o3Service.setAmgomDataPiece(qqVersionAppid, new Uint8Array(Buffer.from(amgomDataPiece, 'hex')));
 
   let guid = loginService.getMachineGuid();
   guid = guid.slice(0, 8) + '-' + guid.slice(8, 12) + '-' + guid.slice(12, 16) + '-' + guid.slice(16, 20) + '-' + guid.slice(20);
   o3Service.reportAmgomWeather('login', 'a6', [dataTimestape, '184', '329']);
 
-  const sessionConfig = await genSessionConfig(
+  let sessionConfig = await genSessionConfig(
     guid,
-    basicInfoWrapper.QQVersionAppid,
+    qqVersionAppid,
     basicInfoWrapper.getFullQQVersion(),
-    selfInfo.uin,
-    selfInfo.uid,
+    currentSelfInfo.uin,
+    currentSelfInfo.uid,
     dataPath
   );
 
@@ -729,11 +813,11 @@ export async function NCoreInitShell () {
 
   logger.logDebug('本账号数据/缓存目录：', accountDataPath);
 
-  const shell = new NapCatShell(
+  let shell = new NapCatShell(
     wrapper,
     session,
     logger,
-    selfInfo,
+    currentSelfInfo,
     basicInfoWrapper,
     pathWrapper,
     nativePacketHandler,
@@ -744,11 +828,120 @@ export async function NCoreInitShell () {
     shell.core.dbPassphrase = dbPassphrase;
   }
   await shell.InitNapCat();
+
+  let switchingAccount = false;
+  WebUiDataRuntime.setSwitchAccountCall(async (targetUin) => {
+    if (switchingAccount) {
+      return { result: false, message: '另一个切号任务正在执行', currentUin: currentSelfInfo.uin };
+    }
+    if (targetUin === currentSelfInfo.uin) {
+      return { result: true, message: '', currentUin: currentSelfInfo.uin };
+    }
+    const loginList = (await loginService.getLoginList()).LocalLoginInfoList;
+    if (!loginList.some(item => item.uin === targetUin && item.isQuickLogin)) {
+      return { result: false, message: '目标账号没有可用的快速登录信息', currentUin: currentSelfInfo.uin };
+    }
+
+    switchingAccount = true;
+    const previousSelfInfo = currentSelfInfo;
+    let runtimeClosed = false;
+    let accountLogoutStarted = false;
+    try {
+      logger.log(`[NapCat] [HotSwitch] 开始从 ${previousSelfInfo.uin} 切换到 ${targetUin}`);
+      await shell.CloseNapCat();
+      runtimeClosed = true;
+      WebUiDataRuntime.setQQLoginStatus(false);
+      WebUiDataRuntime.setQQLoginError('');
+
+      accountLogoutStarted = true;
+      await logoutCurrentAccount(loginService, session, sessionConfig, logger);
+      startupSession?.stop();
+
+      const targetSelfInfo = await waitForQuickLogin(loginService, targetUin, logger);
+      sessionConfig = await genSessionConfig(
+        guid,
+        qqVersionAppid,
+        basicInfoWrapper.getFullQQVersion(),
+        targetSelfInfo.uin,
+        targetSelfInfo.uid,
+        dataPath
+      );
+      await initializeSession(session, sessionConfig, startupSession);
+
+      shell = new NapCatShell(
+        wrapper,
+        session,
+        logger,
+        targetSelfInfo,
+        basicInfoWrapper,
+        pathWrapper,
+        nativePacketHandler,
+        napi2nativeLoader
+      );
+      if (dbPassphrase) {
+        shell.core.dbPassphrase = dbPassphrase;
+      }
+      await shell.InitNapCat();
+      currentSelfInfo = targetSelfInfo;
+      logger.log(`[NapCat] [HotSwitch] 已切换到 ${targetSelfInfo.uin}`);
+      return { result: true, message: '', currentUin: targetSelfInfo.uin };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.logError(`[NapCat] [HotSwitch] 切换到 ${targetUin} 失败:`, error);
+      WebUiDataRuntime.setQQLoginError(message);
+
+      if (runtimeClosed) {
+        try {
+          const restoredSelfInfo = accountLogoutStarted
+            ? await waitForQuickLogin(loginService, previousSelfInfo.uin, logger)
+            : previousSelfInfo;
+          sessionConfig = await genSessionConfig(
+            guid,
+            qqVersionAppid,
+            basicInfoWrapper.getFullQQVersion(),
+            restoredSelfInfo.uin,
+            restoredSelfInfo.uid,
+            dataPath
+          );
+          if (accountLogoutStarted) {
+            await initializeSession(session, sessionConfig, startupSession);
+          }
+          shell = new NapCatShell(
+            wrapper,
+            session,
+            logger,
+            restoredSelfInfo,
+            basicInfoWrapper,
+            pathWrapper,
+            nativePacketHandler,
+            napi2nativeLoader
+          );
+          if (dbPassphrase) {
+            shell.core.dbPassphrase = dbPassphrase;
+          }
+          await shell.InitNapCat();
+          currentSelfInfo = restoredSelfInfo;
+          logger.logWarn(`[NapCat] [HotSwitch] 已恢复原账号 ${restoredSelfInfo.uin}`);
+        } catch (rollbackError) {
+          WebUiDataRuntime.setQQLoginStatus(false);
+          logger.logError('[NapCat] [HotSwitch] 恢复原账号失败:', rollbackError);
+        }
+      }
+      return { result: false, message, currentUin: currentSelfInfo.uin };
+    } finally {
+      switchingAccount = false;
+    }
+  });
 }
 
 export class NapCatShell {
   readonly core: NapCatCore;
   readonly context: InstanceContext;
+  private adapterManager: NapCatAdapterManager | undefined;
+  private readonly kickedOffLineHandler = (tips: string) => {
+    WebUiDataRuntime.setQQLoginStatus(false);
+    WebUiDataRuntime.setQQLoginError(tips);
+  };
 
   constructor (
     wrapper: WrapperNodeApi,
@@ -793,18 +986,24 @@ export class NapCatShell {
     // }
 
     // 监听下线通知并同步到 WebUI
-    this.core.event.on('KickedOffLine', (tips: string) => {
-      WebUiDataRuntime.setQQLoginStatus(false);
-      WebUiDataRuntime.setQQLoginError(tips);
-    });
+    this.core.event.on('KickedOffLine', this.kickedOffLineHandler);
     // 使用 NapCatAdapterManager 统一管理协议适配器
-    const adapterManager = new NapCatAdapterManager(this.core, this.context, this.context.pathWrapper);
-    await adapterManager.initAdapters()
+    this.adapterManager = new NapCatAdapterManager(this.core, this.context, this.context.pathWrapper);
+    await this.adapterManager.initAdapters()
       .catch(e => this.context.logger.logError('初始化协议适配器失败', e));
     // 注册 OneBot 适配器到 WebUiDataRuntime，供调试功能使用
-    const oneBotAdapter = adapterManager.getOneBotAdapter();
+    const oneBotAdapter = this.adapterManager.getOneBotAdapter();
     if (oneBotAdapter) {
       WebUiDataRuntime.setOneBotContext(oneBotAdapter);
     }
+  }
+
+  async CloseNapCat () {
+    WebUiDataRuntime.setOneBotContext(null);
+    WebUiDataRuntime.setOnOB11ConfigChanged(async () => {});
+    this.core.event.off('KickedOffLine', this.kickedOffLineHandler);
+    await this.adapterManager?.closeAllAdapters();
+    this.adapterManager = undefined;
+    await this.core.dispose();
   }
 }

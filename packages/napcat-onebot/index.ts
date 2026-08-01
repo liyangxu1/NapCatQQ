@@ -76,6 +76,9 @@ export class NapCatOneBot11Adapter {
   actions: ActionMap;
   private readonly bootTime = Date.now() / 1000;
   recallEventCache = new Map<string, NodeJS.Timeout>();
+  private msgListenerId: number | undefined;
+  private buddyListenerId: number | undefined;
+  private groupListenerId: number | undefined;
   constructor (core: NapCatCore, context: InstanceContext, pathWrapper: NapCatPathWrapper) {
     this.core = core;
     this.context = context;
@@ -423,7 +426,7 @@ export class NapCatOneBot11Adapter {
         .emitEvent(event)
         .catch((e) => this.context.logger.logError('处理Bot掉线失败', e));
     };
-    this.context.session.getMsgService().addKernelMsgListener(proxiedListenerOf(msgListener, this.context.logger));
+    this.msgListenerId = this.context.session.getMsgService().addKernelMsgListener(proxiedListenerOf(msgListener, this.context.logger));
   }
 
   private initBuddyListener () {
@@ -452,7 +455,7 @@ export class NapCatOneBot11Adapter {
         }
       }
     };
-    this.context.session
+    this.buddyListenerId = this.context.session
       .getBuddyService()
       .addKernelBuddyListener(proxiedListenerOf(buddyListener, this.context.logger));
   }
@@ -545,9 +548,46 @@ export class NapCatOneBot11Adapter {
         }
       }
     };
-    this.context.session
+    this.groupListenerId = this.context.session
       .getGroupService()
       .addKernelGroupListener(proxiedListenerOf(groupListener, this.context.logger));
+  }
+
+  async close (): Promise<void> {
+    try {
+      await this.networkManager.closeAllAdapters();
+    } catch (error) {
+      this.context.logger.logError('[OneBot11] 关闭网络适配器失败:', error);
+    }
+    if (this.msgListenerId !== undefined) {
+      try {
+        this.context.session.getMsgService().removeKernelMsgListener(this.msgListenerId);
+      } catch (error) {
+        this.context.logger.logError('[OneBot11] 移除消息监听器失败:', error);
+      }
+      this.msgListenerId = undefined;
+    }
+    if (this.buddyListenerId !== undefined) {
+      try {
+        this.context.session.getBuddyService().removeKernelBuddyListener(this.buddyListenerId);
+      } catch (error) {
+        this.context.logger.logError('[OneBot11] 移除好友监听器失败:', error);
+      }
+      this.buddyListenerId = undefined;
+    }
+    if (this.groupListenerId !== undefined) {
+      try {
+        this.context.session.getGroupService().removeKernelGroupListener(this.groupListenerId);
+      } catch (error) {
+        this.context.logger.logError('[OneBot11] 移除群监听器失败:', error);
+      }
+      this.groupListenerId = undefined;
+    }
+    for (const timer of this.recallEventCache.values()) {
+      clearTimeout(timer);
+    }
+    this.recallEventCache.clear();
+    this.apis.GroupApi.dispose();
   }
 
   private async emitMsg (message: RawMessage) {

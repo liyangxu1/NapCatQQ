@@ -54,6 +54,7 @@ export const ActionName = {
   GetMsg: 'get_msg',
   GoCQHTTP_GetForwardMsg: 'get_forward_msg',
   SendLike: 'send_like',
+  SendStrangerLike: 'nc_send_stranger_like',
   SetGroupKick: 'set_group_kick',
   SetGroupBan: 'set_group_ban',
   // SetGroupAnoymousBan : 'set_group_anonymous_ban',

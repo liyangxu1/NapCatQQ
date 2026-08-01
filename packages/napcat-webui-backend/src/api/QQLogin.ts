@@ -131,6 +131,27 @@ export const QQSetQuickLoginHandler: RequestHandler = async (req, res) => {
   return sendSuccess(res, null);
 };
 
+// 同进程切换快速登录账号
+export const QQSwitchAccountHandler: RequestHandler = async (req, res) => {
+  if (process.env['NAPCAT_EXPERIMENTAL_HOT_ACCOUNT_SWITCH'] !== '1') {
+    return sendError(res, 'Hot account switch is disabled');
+  }
+  const { uin } = req.body;
+  if (isEmpty(uin) || typeof uin !== 'string' || !/^\d{5,12}$/.test(uin)) {
+    return sendError(res, 'invalid uin');
+  }
+  if (!WebUiDataRuntime.getQQLoginStatus()) {
+    return sendError(res, 'QQ Is Not Logined');
+  }
+  const result = await WebUiDataRuntime.requestSwitchAccount(uin);
+  if (!result.result) {
+    return sendError(res, result.message);
+  }
+  return sendSuccess(res, {
+    currentUin: result.currentUin,
+  });
+};
+
 // 获取快速登录列表
 export const QQGetQuickLoginListHandler: RequestHandler = async (_, res) => {
   const quickLoginList = WebUiDataRuntime.getQQQuickLoginList();

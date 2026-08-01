@@ -89,6 +89,9 @@ importers:
       inversify:
         specifier: ^7.10.4
         version: 7.10.4(reflect-metadata@0.2.2)
+      jce:
+        specifier: 0.2.3
+        version: 0.2.3
       json5:
         specifier: ^2.2.3
         version: 2.2.3
@@ -378,6 +381,9 @@ importers:
       '@sinclair/typebox':
         specifier: ^0.34.41
         version: 0.34.41
+      jce:
+        specifier: 0.2.3
+        version: 0.2.3
       napcat-core:
         specifier: workspace:*
         version: link:../napcat-core
@@ -5067,6 +5073,9 @@ packages:
 
   javascript-natural-sort@0.7.1:
     resolution: {integrity: sha512-nO6jcEfZWQXDhOiBtG2KvKyEptz7RVbpGP4vTD2hLBdmNQSsCiicO2Ioinv6UI4y9ukqnBpy+XZ9H6uLNgJTlw==}
+
+  jce@0.2.3:
+    resolution: {integrity: sha512-5Kjv9JHdWwji34bZ+oRtiytQytMfbRU9JpcFyYQlidiDfXp8OpuEp3L0jVZPAo+ktctMOQTCy6PfKi7uTO+Lmw==}
 
   jiti@1.21.7:
     resolution: {integrity: sha512-/imKNG4EbWNrVjoNC/1H5/9GFy+tqjGBHCaSsN+P2RnPqjsLmv6UD3Ej+Kj8nBWaRAwyk7kK5ZUc+OEatnTR3A==}
@@ -12178,6 +12187,8 @@ snapshots:
       '@pkgjs/parseargs': 0.11.0
 
   javascript-natural-sort@0.7.1: {}
+
+  jce@0.2.3: {}
 
   jiti@1.21.7: {}
 
